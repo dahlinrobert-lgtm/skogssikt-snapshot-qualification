@@ -1,1 +1,0 @@
-# skogssikt-snapshot-qualification
