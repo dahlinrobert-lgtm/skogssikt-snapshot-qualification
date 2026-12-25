@@ -1,0 +1,64 @@
+name: Synthetic archive paired-evidence remote qualification (one-shot)
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Owner-approved once: SAMRAD-PAIRED-REMOTE-ONCE"
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: synthetic-archive-remote-one-shot
+  cancel-in-progress: false
+jobs:
+  qualify:
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require exact owner-approved dispatch shape
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = dahlinrobert-lgtm/skogssikt-snapshot-qualification
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_ACTOR" = dahlinrobert-lgtm
+          test "$GITHUB_TRIGGERING_ACTOR" = dahlinrobert-lgtm
+          test "$CONFIRMATION" = SAMRAD-PAIRED-REMOTE-ONCE
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/
+            /evidence/owner-rule.json
+          sparse-checkout-cone-mode: false
+      - name: Verify pinned code and evidence then local rehearsal
+        run: |
+          set -euo pipefail
+          test "$(git hash-object scripts/local_rehearsal.py)" = d9a39478e8b6ed949c0ab0e5843fe17ff0322e65
+          test "$(git hash-object scripts/remote_rehearsal.py)" = 893f3568d0cf214f55ebc448b7b02212a1fc8a5c
+          test "$(git hash-object scripts/remote_paired_rehearsal.py)" = 63330e1ca928de2117d8ebd94aa9a0305d026cdb
+          test "$(git hash-object scripts/samrad_archive_custody.py)" = 326789cc18683754e7e77a4d0dce2f707db23d02
+          test "$(git hash-object scripts/samrad_archive_receipt.py)" = 2945e036ac62d87c553665d33aab2de67046662a
+          test "$(git hash-object scripts/samrad_archive_writer.py)" = ed80169aff328d346d6411554924070b8a22f165
+          test "$(git hash-object scripts/samrad_receipt_ledger.py)" = c0d7bd9aa50eab4825c231275db474ae1b1abe46
+          test "$(git hash-object scripts/ruleset_diagnostics.py)" = be2c6192b2d4153981d2fe4af9474ad68e0f1d5c
+          test "$(git hash-object scripts/test_ruleset_diagnostics.py)" = c2a873dddd94c44e88dfb9fa77753ef85bed28ab
+          test "$(git hash-object scripts/ruleset_split_evidence.py)" = b55cb3f21956160b6920f4d9e664da06c8c4657d
+          test "$(git hash-object scripts/test_ruleset_split_evidence.py)" = a9a3e55489cc97e4cf1b21b56407c5c43520745d
+          test "$(git hash-object evidence/owner-rule.json)" = 24d57cd20defb74d452ac55e65e51ba8e9b3126f
+          python3 --version
+          git --version
+          timeout 30s python3 -m unittest scripts.test_ruleset_diagnostics scripts.test_ruleset_split_evidence -v
+          timeout 45s python3 -m scripts.local_rehearsal
+      - name: Qualify exact test ref with paired evidence
+        env:
+          SYNTHETIC_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          timeout 180s python3 -m scripts.remote_paired_rehearsal
